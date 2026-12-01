@@ -26,7 +26,7 @@ const CARD_FIELDS = `{
   "register": "slang"|"casual"|"neutral"|"formal"|"academic"|"technical",
   "corpus": "life"|"toefl"|"gaokao"|"cs"|"interview"|null, // the SCENE/setting the expression lives in; null if none clearly fits — distinct from register
   "sense_key": string|null, // short disambiguator when the surface is polysemous, e.g. "buff:gym"
-  "example_parallel": string|null, // ONLY for kind phrase/pattern: one NEW example reusing the same word/pattern, NOT identical to the source line (scenario may differ); null for a bare word
+  "example_parallel": string,      // EVERY card: one natural English example sentence + " — " + its Chinese, e.g. "The milk has expired. — 牛奶过期了"; NOT identical to the source line
   "topics": string[],       // topic tags, e.g. ["gym","fitness"]
   "intents": string[],      // intent tags, e.g. ["describe-strong"]
   "relations": [            // related EXPRESSIONS shown as tappable links — NEVER substitutes for "surface"
@@ -34,10 +34,12 @@ const CARD_FIELDS = `{
   ]
 }`;
 
+const IDIOMATIC_CARD_FIELDS = CARD_FIELDS.replace(/\n}$/, ',\n  "source_en": string // one verbatim sentence from renderings that contains this keyword\n}');
+
 const RULES = `Rules:
 - Choose the sense that fits the context; for a polyseme give sense_key + the sense-correct gloss/register (e.g. "buff" gym-sense, not game-sense).
 - pos: the part of speech; for a multi-word expression use "phrase" or "pattern" (matching kind).
-- example_parallel: only when kind is "phrase" or "pattern" — write one natural English example that reuses the same structure with DIFFERENT content (e.g. "on his way to get shredded" → "on her way to ace the exam"); it must not repeat the source line. For a bare word, set it to null.
+- example_parallel: REQUIRED on every card (word, phrase, pattern) — one short, natural, everyday English sentence that uses the expression in the card's sense, followed by " — " and its Chinese translation. For a word, use it in a full sentence (e.g. "expire" → "My passport expires next month. — 我的护照下个月到期。"). For a phrase/pattern, reuse the same structure with DIFFERENT content (e.g. "on his way to get shredded" → "She's on her way to ace the exam. — 她马上就要考出好成绩了。"). It must not repeat the source line.
 - kind "pattern": the surface MUST be the abstract, reusable SKELETON with a placeholder, e.g. "engage one's [body part]" — NEVER a concrete sentence. Put a concrete instance with its Chinese in example_parallel, e.g. "engage your core — 收紧核心". The skeleton is the card's identity; the example is just one instance of it.
 - topics/intents: 1-3 short lowercase-kebab tags each, inferred from context. REUSE an existing tag from the list below whenever one genuinely fits (so synonymous concepts share a tag instead of splitting); mint a NEW tag only when none matches. Do not force unrelated items into an existing tag — a new tag, even a one-off, is correct when nothing fits.
 - NEVER substitute the surface: return the card for the EXACT term given, even if a more common or "more correct" form exists (e.g. "knee pit" stays "knee pit" with register casual — do NOT return "back of the knee"). Put any near-meaning or short/long forms in "relations" instead, never by swapping the surface.
@@ -101,11 +103,25 @@ Chinese input: ${JSON.stringify(input)}
 ${existingTags}
 
 ${RULES}
+- source_en (idiomatic only): for EACH candidate card, copy verbatim the English rendering from "renderings" that the keyword appears in (normally the most natural one), so the card keeps its context sentence. Every keyword must come from a rendering.
 
 Return: {
   "renderings": [ { "en": string, "register": "slang"|"casual"|"neutral"|"formal"|"academic"|"technical", "note_cn": string|null } ],
-  "candidates": [ ${CARD_FIELDS}, ... ]
+  "candidates": [ ${IDIOMATIC_CARD_FIELDS}, ... ]
 }`;
+}
+
+// Pick the English context sentence for an idiomatic keyword card: the
+// rendering the model named (source_en), else the first rendering that contains
+// the surface (case-insensitive — "expire" matches "has expired"), else the top
+// rendering. Returns null when there are no renderings.
+function contextSentence(cand, renderings) {
+  const ens = renderings.map((r) => r.en);
+  const named = typeof cand.source_en === "string" ? cand.source_en.trim() : "";
+  const namedRendering = ens.find((en) => en === named);
+  if (namedRendering) return namedRendering;
+  const surf = (cand.surface || "").toLowerCase();
+  return ens.find((en) => surf && en.toLowerCase().includes(surf)) || ens[0] || null;
 }
 
 // Forced proper-noun prompt (v4 §1a). The user checked the hard-override toggle,
@@ -168,8 +184,8 @@ function normalize(candidates, exampleSrc) {
         register: c.register || "neutral",
         corpus: CORPORA.includes(c.corpus) ? c.corpus : null, // scene soft-label (D-19)
         sense_key: c.sense_key || null,
-        // example_parallel only applies to multi-word items; drop it for bare words
-        example_parallel: kind === "word" ? null : c.example_parallel || null,
+        // one example sentence (+ Chinese) on every card, bare words included
+        example_parallel: typeof c.example_parallel === "string" && c.example_parallel.trim() ? c.example_parallel.trim() : null,
         topics: [...new Set((Array.isArray(c.topics) ? c.topics : []).map(canonTag).filter(Boolean))],
         intents: [...new Set((Array.isArray(c.intents) ? c.intents : []).map(canonTag).filter(Boolean))],
         // related expressions as links, never substitutes (v3 §10). Keep only the
@@ -235,7 +251,18 @@ export async function idiomatic(input, { properNoun = false } = {}) {
         .filter((r) => r && typeof r.en === "string" && r.en.trim())
         .map((r) => ({ en: r.en.trim(), register: r.register || "neutral", note_cn: r.note_cn || null }))
     : [];
-  return { renderings, candidates: await fillPronunciations(normalize(data.candidates, input)) };
+  // Keep the English sentence the keyword came from as its example, with the
+  // Chinese intent alongside ("The yogurt has expired. — 酸奶过期了") — otherwise
+  // a bare-word card like "expire" would only carry the Chinese input.
+  const raw = Array.isArray(data.candidates) ? data.candidates : [];
+  const cands = normalize(raw, input);
+  const bySurface = new Map(raw.filter((c) => c?.surface).map((c) => [c.surface.trim(), c]));
+  for (const c of cands) {
+    if (c.kind === "proper_noun") continue;
+    const en = contextSentence(bySurface.get(c.surface) || c, renderings);
+    if (en) c.example_src = `${en} — ${input}`;
+  }
+  return { renderings, candidates: await fillPronunciations(cands) };
 }
 
 // Entry B — Q&A (§3.2). Returns { answer, candidates }. Each candidate carries
