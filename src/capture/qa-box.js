@@ -72,8 +72,12 @@ function candidateCard(candidate, onSave) {
   if (candidate.reading) card.append(el("div", "candidate__reading", candidate.reading));
   if (candidate.gloss_cn) card.append(el("div", "candidate__gloss", candidate.gloss_cn));
   if (candidate.intent_cn) card.append(el("div", "candidate__intent", `${UI.intentPrefix}${candidate.intent_cn}`));
-  // A same-structure example for phrase/pattern cards, so the pattern's skeleton
-  // is visible without repeating the source line.
+  // The context sentence the card came from (e.g. an idiomatic rendering), so a
+  // bare-word card still shows the line it was learned in before you Save.
+  const src = candidate.example_src?.trim();
+  if (src && src !== candidate.surface) card.append(el("div", "candidate__example", `“${src}”`));
+  // A fresh usage example for every card; phrase/pattern cards reuse the same
+  // structure so the pattern's skeleton is visible without repeating the source.
   if (candidate.example_parallel) card.append(el("div", "candidate__example", `${UI.examplePrefix}${candidate.example_parallel}`));
   if (candidate.topics?.length) card.append(tagRow("topics", candidate.topics));
   if (candidate.intents?.length) card.append(tagRow("intents", candidate.intents));

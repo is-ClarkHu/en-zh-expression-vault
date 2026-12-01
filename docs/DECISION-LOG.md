@@ -23,6 +23,16 @@
 
 ## 1 · Timeline (newest first)
 
+### v5 stage — card examples
+
+#### D-21 · Every card carries an English example sentence; idiomatic keywords keep their source rendering
+- **Pain:** after looking up 「酸奶过期了」 in Idiomatic and saving `expire`, the card had **no English sentence** — only the bare word plus the Chinese input. The same was true for any bare word from Quick-lookup.
+- **Root cause:** two separate gaps — **(a)** an idiomatic keyword card's `example_src` stored the *Chinese input*, and the English rendering it came from ("The yogurt has expired.") was shown once and then dropped; **(b)** `example_parallel` was deliberately limited to `phrase`/`pattern` (D-03 era: "a bare word doesn't need it"), so it was nulled for every word.
+- **Decision:** **(a)** idiomatic cards name their `source_en` rendering (if the model doesn't name one, the app uses the first rendering that contains the surface, then the top rendering), and `example_src` becomes `"<English rendering> — <Chinese input>"`. Capture candidate cards now show `example_src` before Save. **(b)** `example_parallel` is **required on every card**, words included: one short everyday sentence plus its Chinese (`"My passport expires next month. — 我的护照下个月到期。"`), never a copy of the source line.
+- **Why:** a word is learned through the sentence it appears in. A bare-word card with no sentence can't show usage, collocation, or tense ("has expired", not "expire").
+- **Status:** **Shipped.** Cards saved earlier are not backfilled (their rendering was never stored); to get the sentence, look the word up again and choose "Save anyway" (this adds a second card; delete the old one).
+- **Refines:** **D-03** (`example_parallel`: phrase/pattern-only → every card).
+
 ### v5 stage — model tiers
 
 #### D-20 · Five graded model tiers per provider; only the frontier tier auto-updates
@@ -213,7 +223,7 @@ Each row is one thread; the IDs are ordered **newest → oldest** to match the t
 | **Positioning / thesis** | D-10 · D-02 · D-00 | reverse-index vault → asking = capturing → English-immersion UI |
 | **Project boundary** | D-01 | independent repo; vendor only generic UI |
 | **Capture & entries** | D-17 · D-14 · D-13 · D-03 · D-02 | two entries + Save-gate → idiomatic 3rd entry → no-redirect → pattern vs literal → proper-noun + hard override |
-| **Data model / card** | D-19 · D-17 · D-14 · D-11 · D-09 · D-03 · D-02 | `expression` core → `pos`/`example_parallel` → `note` → fixed card → `kind: pattern` → `kind: proper_noun` → `corpus` scene-tag |
+| **Data model / card** | D-21 · D-19 · D-17 · D-14 · D-11 · D-09 · D-03 · D-02 | `expression` core → `pos`/`example_parallel` → `note` → fixed card → `kind: pattern` → `kind: proper_noun` → `corpus` scene-tag → example sentence on every card |
 | **Tags / clustering / reassign** | D-12 · D-04 | reuse-first + word-level reassign → flat + multi-tag (hierarchy rejected) |
 | **Retrieve / browse** | D-19 | `corpus` scene added as a filter axis, joining the intent/topic/register axes that realize the D-00 reverse-index |
 | **Relations / knowledge graph** | D-15 · D-13 | synonym/antonym links → abbreviation as a 3rd relation |
